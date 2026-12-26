@@ -162,6 +162,31 @@ test('buildAccountHealthReport & buildApiHealthResponse return HTTP 200 when all
   assert.equal(apiProviders[1].unhealthyAccounts, 0)
   assert.equal(JSON.stringify(badApi.body).includes('secret-token-must-never-leak'), false)
 
+  // Scenario 3: User-disabled (inactive) accounts are excluded from unhealthy counts
+  const accountsWithInactive = [
+    makeAccount({ id: 'ds-1', providerId: 'deepseek', name: 'DS #1', status: 'active' }),
+    makeAccount({
+      id: 'ds-disabled',
+      providerId: 'deepseek',
+      name: 'DS Disabled',
+      status: 'inactive',
+      errorMessage: 'Token expired or invalid',
+    }),
+    makeAccount({ id: 'glm-1', providerId: 'glm', name: 'GLM #1', status: 'active' }),
+  ]
+
+  const inactiveReport = buildAccountHealthReport(providers, accountsWithInactive, {
+    checkedAt: 1700000300000,
+  })
+  assert.equal(inactiveReport.healthy, true)
+  assert.equal(inactiveReport.status, 'ok')
+  assert.equal(inactiveReport.summary.totalAccounts, 2)
+  assert.equal(inactiveReport.summary.healthyAccounts, 2)
+  assert.equal(inactiveReport.summary.unhealthyAccounts, 0)
+  const inactiveApi = buildApiHealthResponse(inactiveReport)
+  assert.equal(inactiveApi.statusCode, 200)
+  assert.equal(inactiveApi.body.status, 'ok')
+
   // Webhook payload formatting
   const payload = formatHealthWebhookPayload(badReport, false)
   assert.equal(payload.event, 'quota2api.account_health_alert')

@@ -62,11 +62,15 @@ export function buildAccountHealthReport(
       continue
     }
 
+    // Exclude user-disabled (inactive) accounts so manually disabled accounts
+    // do not trigger 503 unhealthy alerts (consistent with checkAllAccounts).
+    const activeScopeAccounts = providerAccounts.filter((acc) => acc.status !== 'inactive')
+
     let providerHealthy = 0
     let providerUnhealthy = 0
     const errorAccounts: HealthCheckAccountIssue[] = []
 
-    for (const acc of providerAccounts) {
+    for (const acc of activeScopeAccounts) {
       if (acc.status === 'active') {
         providerHealthy++
       } else {
@@ -81,14 +85,14 @@ export function buildAccountHealthReport(
       }
     }
 
-    totalAccounts += providerAccounts.length
+    totalAccounts += activeScopeAccounts.length
     healthyAccounts += providerHealthy
     unhealthyAccounts += providerUnhealthy
 
     const status: HealthCheckProviderSummary['status'] =
       providerUnhealthy > 0
         ? 'unhealthy'
-        : providerAccounts.length > 0
+        : activeScopeAccounts.length > 0
           ? 'healthy'
           : 'empty'
 
@@ -102,7 +106,7 @@ export function buildAccountHealthReport(
       providerId: provider.id,
       providerName: provider.name,
       enabled: provider.enabled,
-      totalAccounts: providerAccounts.length,
+      totalAccounts: activeScopeAccounts.length,
       healthyAccounts: providerHealthy,
       unhealthyAccounts: providerUnhealthy,
       status,
@@ -339,10 +343,15 @@ export class AccountHealthManager {
             try {
               const result = await ProviderChecker.checkAccountToken(provider, account)
               if (result.valid) {
+                const updatedCredentials =
+                  result.updatedCredentials && Object.keys(result.updatedCredentials).length > 0
+                    ? { ...account.credentials, ...result.updatedCredentials }
+                    : undefined
                 storeManager.updateAccount(account.id, {
                   status: 'active',
                   errorMessage: undefined,
                   lastStatusCheck: checkedAt,
+                  ...(updatedCredentials ? { credentials: updatedCredentials } : {}),
                 })
               } else {
                 const errText = result.error || 'Account validation failed'

@@ -72,6 +72,8 @@ export interface TokenCheckResult {
     quota?: number
     used?: number
   }
+  /** Rotated/refreshed credentials returned by the upstream check endpoint, if changed */
+  updatedCredentials?: Record<string, string>
 }
 
 export class ProviderChecker {
@@ -282,12 +284,16 @@ export class ProviderChecker {
     const parseDeepSeekResponse = (status: number, data: any): TokenCheckResult | null => {
       const bizData = data?.data?.biz_data || data?.biz_data
       if (status === 200 && bizData && data?.code !== 40003 && data?.data?.biz_code !== 40003) {
+        const refreshedToken = typeof bizData.token === 'string' ? bizData.token.trim() : ''
+        const updatedCredentials =
+          refreshedToken && refreshedToken !== token ? { token: refreshedToken } : undefined
         return {
           valid: true,
           userInfo: {
             name: bizData.id_profile?.name || bizData.name || bizData.mobile_number || bizData.email,
             email: bizData.email,
           },
+          ...(updatedCredentials ? { updatedCredentials } : {}),
         }
       }
       if (status === 401 || data?.code === 40003 || data?.data?.biz_code === 40003) {
@@ -393,11 +399,20 @@ export class ProviderChecker {
       )
       
       if (response.status === 200 && response.data?.result?.access_token) {
+        const nextRefreshToken =
+          typeof response.data.result.refresh_token === 'string'
+            ? response.data.result.refresh_token.trim()
+            : ''
+        const updatedCredentials =
+          nextRefreshToken && nextRefreshToken !== refreshToken
+            ? { refresh_token: nextRefreshToken }
+            : undefined
         return {
           valid: true,
           userInfo: {
             name: response.data.result.user?.name,
           },
+          ...(updatedCredentials ? { updatedCredentials } : {}),
         }
       }
       

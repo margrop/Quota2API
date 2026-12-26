@@ -8,6 +8,7 @@
 
 import axios, { AxiosResponse } from 'axios'
 import { getDeepSeekHash } from '../../lib/challenge'
+import { storeManager } from '../../store/store'
 import type { Account, Provider } from '../../store/types'
 import { resolveDeepSeekChatOptions } from './providerModelOptions'
 import { getProviderToolProfile } from '../toolCalling/providerProfiles'
@@ -157,11 +158,29 @@ export class DeepSeekAdapter {
     }
 
     const accessToken = bizData.token
-    tokenCache.set(this.token, {
+    const previousToken = this.token
+    const tokenEntry: TokenInfo = {
       accessToken,
-      refreshToken: this.token,
+      refreshToken: accessToken,
       expiresAt: unixTimestamp() + 3600,
-    })
+    }
+    tokenCache.set(previousToken, tokenEntry)
+
+    if (typeof accessToken === 'string' && accessToken.trim() && accessToken !== previousToken) {
+      const nextToken = accessToken.trim()
+      tokenCache.set(nextToken, tokenEntry)
+      this.token = nextToken
+      try {
+        storeManager.updateAccount(this.account.id, {
+          credentials: {
+            ...this.account.credentials,
+            token: nextToken,
+          },
+        })
+      } catch (err) {
+        console.warn('[DeepSeek] Failed to persist rotated token:', err)
+      }
+    }
 
     console.log('[DeepSeek] Token acquired successfully')
     return accessToken

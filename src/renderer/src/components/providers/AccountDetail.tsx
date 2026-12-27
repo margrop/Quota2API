@@ -32,7 +32,9 @@ import {
   Trash2,
   ArrowLeft,
   TrendingUp,
-  Coins
+  Coins,
+  LogIn,
+  Loader2
 } from 'lucide-react'
 import type { Account, AccountStatus, Provider } from '@/types/electron'
 import { cn } from '@/lib/utils'
@@ -40,19 +42,25 @@ import { cn } from '@/lib/utils'
 interface AccountDetailProps {
   account: Account
   provider: Provider | undefined
+  supportsOAuth?: boolean
+  isReLoggingIn?: boolean
   onBack: () => void
   onEdit: () => void
   onDelete: () => void
   onValidate: () => Promise<void>
+  onReOAuthLogin?: () => Promise<void>
 }
 
 export function AccountDetail({
   account,
   provider,
+  supportsOAuth = false,
+  isReLoggingIn = false,
   onBack,
   onEdit,
   onDelete,
   onValidate,
+  onReOAuthLogin,
 }: AccountDetailProps) {
   const { t, i18n } = useTranslation()
   const [isValidating, setIsValidating] = useState(false)
@@ -227,6 +235,21 @@ export function AccountDetail({
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {supportsOAuth && onReOAuthLogin && (
+            <Button
+              variant={account.status === 'expired' || account.status === 'error' ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => void onReOAuthLogin()}
+              disabled={isReLoggingIn}
+            >
+              {isReLoggingIn ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <LogIn className="mr-2 h-4 w-4" />
+              )}
+              {isReLoggingIn ? t('providers.reLoggingIn') : t('providers.reOAuthLogin')}
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"

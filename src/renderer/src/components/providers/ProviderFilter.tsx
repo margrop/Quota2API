@@ -30,6 +30,8 @@ import {
   Layers,
   CheckCircle2,
   XCircle,
+  ShieldCheck,
+  Loader2,
 } from 'lucide-react'
 import type { ProviderStatus, ProviderType } from '@/types/electron'
 import { cn } from '@/lib/utils'
@@ -47,6 +49,9 @@ interface ProviderFilterProps {
   onRefresh: () => void
   onAddProvider: () => void
   isRefreshing?: boolean
+  onValidateAllAccounts?: () => void
+  isValidatingAllAccounts?: boolean
+  totalAccountsCount?: number
   stats?: {
     total: number
     builtin: number
@@ -66,6 +71,9 @@ export function ProviderFilter({
   onRefresh,
   onAddProvider,
   isRefreshing = false,
+  onValidateAllAccounts,
+  isValidatingAllAccounts = false,
+  totalAccountsCount = 0,
   stats,
 }: ProviderFilterProps) {
   const { t } = useTranslation()
@@ -161,9 +169,25 @@ export function ProviderFilter({
             size="icon"
             onClick={onRefresh}
             disabled={isRefreshing}
+            title={t('providers.checkAllStatus')}
           >
             <RefreshCw className={cn('h-4 w-4', isRefreshing && 'animate-spin')} />
           </Button>
+
+          {onValidateAllAccounts && (
+            <Button
+              variant="outline"
+              onClick={onValidateAllAccounts}
+              disabled={isValidatingAllAccounts || totalAccountsCount === 0}
+            >
+              {isValidatingAllAccounts ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <ShieldCheck className="mr-2 h-4 w-4" />
+              )}
+              {isValidatingAllAccounts ? t('providers.validatingAccounts') : t('providers.validateAllAccounts')}
+            </Button>
+          )}
 
           <Button onClick={onAddProvider}>
             <Plus className="mr-2 h-4 w-4" />

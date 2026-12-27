@@ -281,7 +281,18 @@
     "noRequestData": "No request activity in the last 7 days",
     "requestsCount": "{{count}} requests",
     "deleteAccountTitle": "Delete Account",
-    "confirmDeleteAccountDesc": "Are you sure you want to delete account \"{{name}}\"? This action cannot be undone."
+    "confirmDeleteAccountDesc": "Are you sure you want to delete account \"{{name}}\"? This action cannot be undone.",
+    "validateAllAccounts": "Validate All Accounts",
+    "validateProviderAccounts": "Validate All",
+    "validatingAccounts": "Validating...",
+    "batchValidateComplete": "Account validation complete",
+    "batchValidateSummary": "{{valid}} valid, {{invalid}} invalid (total {{total}})",
+    "noAccountsToValidate": "No accounts to validate",
+    "reOAuthLogin": "Re-login (OAuth)",
+    "reLoginShort": "Re-login",
+    "reLoggingIn": "Re-logging in...",
+    "reOAuthSuccess": "Account credentials refreshed via OAuth",
+    "reOAuthFailed": "OAuth re-login failed"
   },
   "loginGuide": {
     "getToken": "Get {{provider}} Credentials",

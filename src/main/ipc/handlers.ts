@@ -747,6 +747,12 @@ export async function registerCoreHandlers(
     return result.valid
   })
 
+  registerHandle(IpcChannels.ACCOUNTS_VALIDATE_ALL, async (providerId?: string) => {
+    const normalizedProviderId =
+      typeof providerId === 'string' && providerId.trim() ? providerId.trim() : undefined
+    return AccountManager.validateBatch(normalizedProviderId)
+  })
+
   registerHandle(IpcChannels.ACCOUNTS_VALIDATE_TOKEN, async (providerId: string, credentials: Record<string, string>) => {
     let provider = ProviderManager.getById(providerId)
     

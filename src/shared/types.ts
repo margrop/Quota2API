@@ -320,6 +320,20 @@ export interface ClearInvalidAccountsResult {
   affectedIds: string[]
 }
 
+export interface BatchAccountValidationItem {
+  accountId: string
+  providerId: string
+  valid: boolean
+  error?: string
+}
+
+export interface BatchAccountValidationResult {
+  total: number
+  valid: number
+  invalid: number
+  results: BatchAccountValidationItem[]
+}
+
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error'
 
 export interface LogEntry {

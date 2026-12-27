@@ -146,6 +146,17 @@ interface AccountsAPI {
   update: (id: string, updates: Partial<Account>) => Promise<Account | null>
   delete: (id: string) => Promise<boolean>
   validate: (accountId: string) => Promise<boolean>
+  validateAll: (providerId?: string) => Promise<{
+    total: number
+    valid: number
+    invalid: number
+    results: Array<{
+      accountId: string
+      providerId: string
+      valid: boolean
+      error?: string
+    }>
+  }>
   validateToken: (providerId: string, credentials: Record<string, string>) => Promise<{
     valid: boolean
     error?: string

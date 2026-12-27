@@ -31,7 +31,10 @@ import {
   Trash,
   CalendarCheck,
   Upload,
-  Timer
+  Timer,
+  LogIn,
+  Loader2,
+  ShieldCheck
 } from 'lucide-react'
 import {
   Dialog,
@@ -48,9 +51,14 @@ import { cn } from '@/lib/utils'
 interface AccountListProps {
   accounts: Account[]
   providerId: string
+  supportsOAuth?: boolean
   onAddAccount: () => void
   onBatchImport?: () => void
   onClearInvalid?: () => Promise<void>
+  onValidateAll?: () => Promise<void>
+  isValidatingAll?: boolean
+  onReOAuthLogin?: (account: Account) => Promise<void>
+  reLoggingInId?: string | null
   onEditAccount: (account: Account) => void
   onDeleteAccount: (id: string) => void
   onValidateAccount: (id: string) => void
@@ -60,9 +68,14 @@ interface AccountListProps {
 export function AccountList({
   accounts,
   providerId,
+  supportsOAuth = false,
   onAddAccount,
   onBatchImport,
   onClearInvalid,
+  onValidateAll,
+  isValidatingAll = false,
+  onReOAuthLogin,
+  reLoggingInId = null,
   onEditAccount,
   onDeleteAccount,
   onValidateAccount,
@@ -300,7 +313,22 @@ export function AccountList({
           <span>•</span>
           <span className="text-green-600">{activeCount} {t('providers.onlineCount')}</span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          {onValidateAll && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void onValidateAll()}
+              disabled={isValidatingAll || accounts.length === 0}
+            >
+              {isValidatingAll ? (
+                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <ShieldCheck className="mr-1.5 h-3.5 w-3.5" />
+              )}
+              {isValidatingAll ? t('providers.validatingAccounts') : t('providers.validateProviderAccounts')}
+            </Button>
+          )}
           {onClearInvalid && invalidCount > 0 && (
             <Button
               size="sm"
@@ -417,6 +445,25 @@ export function AccountList({
                     </div>
 
                     <div className="flex items-center gap-2">
+                      {supportsOAuth && onReOAuthLogin && (account.status === 'expired' || account.status === 'error') && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-8 text-xs border-orange-300 text-orange-700 hover:bg-orange-50 dark:border-orange-800 dark:text-orange-300 dark:hover:bg-orange-950/40"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            void onReOAuthLogin(account)
+                          }}
+                          disabled={reLoggingInId === account.id}
+                        >
+                          {reLoggingInId === account.id ? (
+                            <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <LogIn className="mr-1.5 h-3.5 w-3.5" />
+                          )}
+                          {reLoggingInId === account.id ? t('providers.reLoggingIn') : t('providers.reLoginShort')}
+                        </Button>
+                      )}
                       <div className="text-right text-xs text-muted-foreground">
                         <div>{t('providers.lastCheck')}</div>
                         <div>{formatDate(account.lastUsed)}</div>
@@ -455,6 +502,22 @@ export function AccountList({
                             )} />
                             {isValidating ? t('oauth.validating') : t('providers.validateCredentials')}
                           </DropdownMenuItem>
+                          {supportsOAuth && onReOAuthLogin && (
+                            <DropdownMenuItem
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                void onReOAuthLogin(account)
+                              }}
+                              disabled={reLoggingInId === account.id}
+                            >
+                              {reLoggingInId === account.id ? (
+                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                              ) : (
+                                <LogIn className="mr-2 h-4 w-4" />
+                              )}
+                              {reLoggingInId === account.id ? t('providers.reLoggingIn') : t('providers.reOAuthLogin')}
+                            </DropdownMenuItem>
+                          )}
                           {checkinSupportedProviders.has(providerId) && (
                             <DropdownMenuItem
                               onClick={(e) => {

@@ -64,6 +64,7 @@ interface AddAccountDialogProps {
   }>
   editingAccount?: Account | null
   onUpdateAccount?: (id: string, updates: Partial<Account>) => Promise<void>
+  initialTab?: 'oauth' | 'manual' | 'curl'
 }
 
 export function AddAccountDialog({
@@ -74,9 +75,13 @@ export function AddAccountDialog({
   onValidateToken,
   editingAccount,
   onUpdateAccount,
+  initialTab,
 }: AddAccountDialogProps) {
   const { t } = useTranslation()
-  const [activeTab, setActiveTab] = useState<string>('manual')
+  const supportsOAuthInitial = isOAuthSupportedProvider(provider?.id)
+  const [activeTab, setActiveTab] = useState<string>(
+    initialTab || (supportsOAuthInitial ? 'oauth' : 'manual')
+  )
   const [name, setName] = useState('')
   const [dailyLimit, setDailyLimit] = useState<string>('')
   const [credentials, setCredentials] = useState<Record<string, string>>({})
@@ -107,19 +112,25 @@ export function AddAccountDialog({
         setName(editingAccount.name)
         setDailyLimit(editingAccount.dailyLimit?.toString() || '')
         setCredentials(editingAccount.credentials || {})
-        setActiveTab('manual')
+        setValidationResult({})
+        setIsOAuthLoading(false)
+        setOAuthStatus('')
+        setActiveTab(initialTab || 'manual')
       } else {
         resetForm()
+        if (initialTab) {
+          setActiveTab(initialTab)
+        }
       }
     }
-  }, [open, editingAccount])
+  }, [open, editingAccount, provider?.id, initialTab])
 
   const resetForm = () => {
     setName('')
     setDailyLimit('')
     setCredentials({})
     setValidationResult({})
-    setActiveTab('manual')
+    setActiveTab(supportsOAuth ? 'oauth' : 'manual')
     setIsOAuthLoading(false)
     setOAuthStatus('')
   }
@@ -153,10 +164,9 @@ export function AddAccountDialog({
       const result = await onValidateToken(provider.id, credentials)
       setValidationResult(result)
 
-      if (result.valid && result.userInfo) {
-        if (!name && result.userInfo.name) {
-          setName(result.userInfo.name)
-        }
+      if (result.valid && result.userInfo?.name) {
+        const fetchedName = result.userInfo.name
+        setName(prev => (prev.trim() ? prev : fetchedName))
       }
     } catch (error) {
       setValidationResult({
@@ -204,7 +214,15 @@ export function AddAccountDialog({
       }
 
       if (isEditing && editingAccount && onUpdateAccount) {
-        await onUpdateAccount(editingAccount.id, data)
+        const credentialsChanged =
+          JSON.stringify(editingAccount.credentials || {}) !== JSON.stringify(finalCredentials)
+        const updatePayload: Partial<Account> = {
+          ...data,
+          ...(credentialsChanged || validationResult.valid
+            ? { status: 'active' as const, errorMessage: undefined }
+            : {}),
+        }
+        await onUpdateAccount(editingAccount.id, updatePayload)
       } else {
         await onAddAccount(data)
       }
@@ -240,7 +258,8 @@ export function AddAccountDialog({
         setOAuthStatus(t('providers.loginSuccess'))
         
         if (result.accountInfo?.name) {
-          setName(result.accountInfo.name)
+          const oauthName = result.accountInfo.name
+          setName(prev => (prev.trim() ? prev : oauthName))
         }
         
         setValidationResult({
@@ -304,11 +323,11 @@ export function AddAccountDialog({
               />
             </div>
 
-            {supportsOAuth && !isEditing && (
+            {supportsOAuth && (
               <Tabs value={activeTab} onValueChange={setActiveTab}>
                 <TabsList className="grid w-full grid-cols-3">
-                  <TabsTrigger value="manual">{t('providers.manualInput')}</TabsTrigger>
                   <TabsTrigger value="oauth">{t('providers.oauthLogin')}</TabsTrigger>
+                  <TabsTrigger value="manual">{t('providers.manualInput')}</TabsTrigger>
                   <TabsTrigger value="curl">{t('providers.curlImport')}</TabsTrigger>
                 </TabsList>
 
@@ -329,8 +348,9 @@ export function AddAccountDialog({
                       onCredentialsReceived={(receivedCredentials, accountInfo) => {
                         const mappedCredentials = mapOAuthCredentials(provider.id, receivedCredentials)
                         setCredentials(prev => ({ ...prev, ...mappedCredentials }))
-                        if (!name && accountInfo?.name) {
-                          setName(accountInfo.name)
+                        if (accountInfo?.name) {
+                          const oauthName = accountInfo.name
+                          setName(prev => (prev.trim() ? prev : oauthName))
                         }
                         setValidationResult({
                           valid: true,
@@ -386,7 +406,7 @@ export function AddAccountDialog({
               </Tabs>
             )}
 
-            {(!supportsOAuth || isEditing) && (
+            {!supportsOAuth && (
               <CredentialFieldsForm
                 fields={credentialFields}
                 credentials={credentials}

@@ -287,6 +287,7 @@ export function AddProviderDialog({
 
   const handleNextStep = () => {
     if (selectedProvider) {
+      setActiveTab(isOAuthSupportedProvider(selectedProvider) ? 'oauth' : 'manual')
       setStep(2)
     }
   }

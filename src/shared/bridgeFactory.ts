@@ -29,6 +29,7 @@ import type {
   ActiveModelCooldown,
   BatchAccountImportResult,
   ClearInvalidAccountsResult,
+  BatchAccountValidationResult,
   LegacyChat2ApiDetectionResult,
   LegacyChat2ApiMigrationOptions,
   LegacyChat2ApiMigrationResult,
@@ -330,6 +331,8 @@ export function createBridgeAPI(transport: BridgeTransport) {
     delete: (id: string): Promise<boolean> => invoke(IpcChannels.ACCOUNTS_DELETE, id),
     validate: (accountId: string): Promise<boolean> =>
       invoke(IpcChannels.ACCOUNTS_VALIDATE, accountId),
+    validateAll: (providerId?: string): Promise<BatchAccountValidationResult> =>
+      invoke(IpcChannels.ACCOUNTS_VALIDATE_ALL, providerId),
     validateToken: (
       providerId: string,
       credentials: Record<string, string>

@@ -22,7 +22,8 @@ import {
   Info,
   Download,
   Settings,
-  Sparkles
+  Sparkles,
+  ShieldCheck
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { Provider, ProviderStatus } from '@/types/electron'
@@ -71,6 +72,8 @@ interface ProviderCardProps {
   onDelete: (id: string) => void
   onDuplicate: (id: string) => void
   onCheckStatus: (id: string) => void
+  onValidateAccounts?: (id: string) => void
+  isValidatingAccounts?: boolean
   onManageAccounts: (id: string) => void
   onUpdateModels?: (id: string) => void
   onManageModels?: (id: string) => void
@@ -94,6 +97,8 @@ export function ProviderCard({
   onDelete,
   onDuplicate,
   onCheckStatus,
+  onValidateAccounts,
+  isValidatingAccounts = false,
   onManageAccounts,
   onUpdateModels,
   onManageModels,
@@ -184,6 +189,15 @@ export function ProviderCard({
                 <RefreshCw className="mr-2 h-4 w-4" />
                 {t('providers.checkStatus')}
               </DropdownMenuItem>
+              {onValidateAccounts && accountCount > 0 && (
+                <DropdownMenuItem
+                  onClick={() => onValidateAccounts(provider.id)}
+                  disabled={isValidatingAccounts}
+                >
+                  <ShieldCheck className={cn('mr-2 h-4 w-4', isValidatingAccounts && 'animate-pulse')} />
+                  {isValidatingAccounts ? t('providers.validatingAccounts') : t('providers.validateProviderAccounts')}
+                </DropdownMenuItem>
+              )}
               {isBuiltin && (
                 <DropdownMenuItem onClick={() => onManageModels?.(provider.id)}>
                   <Settings className="mr-2 h-4 w-4" />

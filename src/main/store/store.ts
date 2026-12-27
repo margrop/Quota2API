@@ -920,6 +920,12 @@ class StoreManager {
       updatedAt: Date.now(),
     }
     
+    // Explicitly clear stale errorMessage when transitioning back to active
+    // (JSON RPC strips undefined properties in Web mode)
+    if (updates.status === 'active' && updates.errorMessage === undefined) {
+      delete updatedAccount.errorMessage
+    }
+    
     if (updates.credentials) {
       updatedAccount.credentials = this.encryptCredentials(updates.credentials)
     }

@@ -5,6 +5,7 @@
 
 import { storeManager } from './store'
 import { Account, AccountStatus, ValidationResult } from './types'
+import type { BatchAccountValidationItem, BatchAccountValidationResult } from '../../shared/types'
 import { validateCredentials } from './validator'
 
 /**
@@ -232,17 +233,85 @@ export class AccountManager {
     
     const result = await validateCredentials(provider, account.credentials)
     
+    const now = Date.now()
     if (result.valid) {
-      this.updateStatus(id, 'active')
-      
-      if (result.accountInfo?.email) {
-        storeManager.updateAccount(id, { email: result.accountInfo.email })
+      const updates: Partial<Omit<Account, 'id' | 'createdAt'>> = {
+        status: 'active',
+        errorMessage: undefined,
+        lastStatusCheck: now,
       }
+      if (result.accountInfo?.email) {
+        updates.email = result.accountInfo.email
+      }
+      this.update(id, updates)
     } else {
-      this.updateStatus(id, 'error', result.error)
+      this.update(id, {
+        status: 'error',
+        errorMessage: result.error,
+        lastStatusCheck: now,
+      })
     }
     
     return result
+  }
+
+  /**
+   * Batch validate all accounts (or all accounts for a specific provider) with bounded concurrency
+   */
+  static async validateBatch(
+    providerId?: string,
+    concurrency: number = 4
+  ): Promise<BatchAccountValidationResult> {
+    const accounts = providerId
+      ? storeManager.getAccountsByProviderId(providerId, true)
+      : storeManager.getAccounts(true)
+
+    if (accounts.length === 0) {
+      return { total: 0, valid: 0, invalid: 0, results: [] }
+    }
+
+    const items: BatchAccountValidationItem[] = new Array(accounts.length)
+    let cursor = 0
+    const workerCount = Math.max(1, Math.min(concurrency, accounts.length))
+
+    const runWorker = async (): Promise<void> => {
+      while (cursor < accounts.length) {
+        const index = cursor++
+        const account = accounts[index]
+        try {
+          const result = await this.validate(account.id)
+          items[index] = {
+            accountId: account.id,
+            providerId: account.providerId,
+            valid: result.valid,
+            ...(result.error ? { error: result.error } : {}),
+          }
+        } catch (error) {
+          const errMsg = error instanceof Error ? error.message : String(error)
+          this.update(account.id, {
+            status: 'error',
+            errorMessage: errMsg,
+            lastStatusCheck: Date.now(),
+          })
+          items[index] = {
+            accountId: account.id,
+            providerId: account.providerId,
+            valid: false,
+            error: errMsg,
+          }
+        }
+      }
+    }
+
+    await Promise.all(Array.from({ length: workerCount }, () => runWorker()))
+
+    const valid = items.filter((item) => item.valid).length
+    return {
+      total: items.length,
+      valid,
+      invalid: items.length - valid,
+      results: items,
+    }
   }
 
   /**

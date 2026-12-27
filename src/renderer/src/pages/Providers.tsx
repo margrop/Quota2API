@@ -4,6 +4,7 @@
  */
 
 import { useState, useEffect, useRef } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useToast } from '@/hooks/use-toast'
 import { useProvidersStore } from '@/stores/providersStore'
@@ -24,7 +25,9 @@ import type {
   BuiltinProviderConfig,
   CustomProviderFormData,
   Account,
+  ProviderVendor,
 } from '@/types/electron'
+import { isOAuthSupportedProvider, mapOAuthCredentials } from '@/lib/providerHelpers'
 import { FilterType, StatusFilter } from '@/components/providers/ProviderFilter'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Server, ArrowLeft } from 'lucide-react'
@@ -37,17 +40,29 @@ export function Providers() {
   const store = useProvidersStore()
   const hasLoadedRef = useRef(false)
   
-  const [viewMode, setViewMode] = useState<ViewMode>('providers')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const providerParam = searchParams.get('provider')
+  const accountParam = searchParams.get('account')
+
+  const [viewMode, setViewMode] = useState<ViewMode>(() => {
+    if (providerParam && accountParam) return 'account-detail'
+    if (providerParam || useProvidersStore.getState().selectedProviderId) return 'accounts'
+    return 'providers'
+  })
   const [searchQuery, setSearchQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState<FilterType>('all')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [isRefreshing, setIsRefreshing] = useState(false)
+  const [isValidatingAllAccounts, setIsValidatingAllAccounts] = useState(false)
+  const [validatingProviderId, setValidatingProviderId] = useState<string | null>(null)
+  const [reLoggingInAccountId, setReLoggingInAccountId] = useState<string | null>(null)
   
   const [showAddProviderDialog, setShowAddProviderDialog] = useState(false)
   const [showCustomProviderForm, setShowCustomProviderForm] = useState(false)
   const [editingProvider, setEditingProvider] = useState<Provider | null>(null)
   
   const [showAddAccountDialog, setShowAddAccountDialog] = useState(false)
+  const [addAccountInitialTab, setAddAccountInitialTab] = useState<'oauth' | 'manual' | 'curl' | undefined>(undefined)
   const [showBatchImportDialog, setShowBatchImportDialog] = useState(false)
   const [editingAccount, setEditingAccount] = useState<Account | null>(null)
   
@@ -108,6 +123,36 @@ export function Providers() {
     
     loadInitialData()
   }, [])
+
+  useEffect(() => {
+    if (providerParam) {
+      const currentState = useProvidersStore.getState()
+      if (currentState.selectedProviderId !== providerParam) {
+        currentState.setSelectedProviderId(providerParam)
+      }
+      if (accountParam) {
+        if (currentState.selectedAccountId !== accountParam) {
+          currentState.setSelectedAccountId(accountParam)
+        }
+        setViewMode('account-detail')
+      } else {
+        setViewMode('accounts')
+      }
+    }
+  }, [providerParam, accountParam])
+
+  const syncAccountCounts = (accountsData: Account[], providersData?: Provider[]) => {
+    const targetProviders = providersData || useProvidersStore.getState().providers
+    const countMap: Record<string, { total: number; active: number }> = {}
+    for (const provider of targetProviders) {
+      const pAccounts = accountsData.filter(a => a.providerId === provider.id)
+      countMap[provider.id] = {
+        total: pAccounts.length,
+        active: pAccounts.filter(a => a.status === 'active').length,
+      }
+    }
+    useProvidersStore.getState().setAccountCounts(countMap)
+  }
 
   const filteredProviders = store.providers.filter((provider) => {
     const matchesSearch = 
@@ -304,7 +349,9 @@ export function Providers() {
 
   const handleManageAccounts = (providerId: string) => {
     store.setSelectedProviderId(providerId)
+    store.setSelectedAccountId(null)
     setViewMode('accounts')
+    setSearchParams({ provider: providerId }, { replace: true })
   }
 
   const handleSelectBuiltinProvider = async (provider: BuiltinProviderConfig, credentials: Record<string, string>) => {
@@ -401,11 +448,12 @@ export function Providers() {
     credentials: Record<string, string>
     dailyLimit?: number
   }) => {
-    if (!store.selectedProviderId) return
+    const targetProviderId = store.selectedProviderId || providerParam
+    if (!targetProviderId) return
     
     try {
       const account = await window.electronAPI.accounts.add({
-        providerId: store.selectedProviderId,
+        providerId: targetProviderId,
         name: data.name,
         email: data.email,
         credentials: data.credentials,
@@ -413,13 +461,17 @@ export function Providers() {
       })
       store.addAccount(account)
       
-      const providerAccounts = store.getAccountsByProvider(store.selectedProviderId)
+      const updatedProviderAccounts = store.getAccountsByProvider(targetProviderId)
       store.updateAccountCount(
-        store.selectedProviderId,
-        providerAccounts.length,
-        providerAccounts.filter(a => a.status === 'active').length
+        targetProviderId,
+        updatedProviderAccounts.length,
+        updatedProviderAccounts.filter(a => a.status === 'active').length
       )
       
+      // Explicitly stay on this provider's Accounts list after adding an account
+      store.setSelectedProviderId(targetProviderId)
+      setViewMode('accounts')
+      setSearchParams({ provider: targetProviderId }, { replace: true })
       setShowAddAccountDialog(false)
       toast({
         title: t('providers.addSuccess'),
@@ -500,7 +552,7 @@ export function Providers() {
     try {
       const isValid = await window.electronAPI.accounts.validate(id)
       if (isValid) {
-        store.updateAccount(id, { status: 'active' })
+        store.updateAccount(id, { status: 'active', errorMessage: undefined })
         
         if (store.selectedProviderId) {
           const providerAccounts = store.getAccountsByProvider(store.selectedProviderId)
@@ -554,6 +606,153 @@ export function Providers() {
     }
   }
 
+  const handleValidateAllAccounts = async () => {
+    if (isValidatingAllAccounts) return
+    setIsValidatingAllAccounts(true)
+    try {
+      const result = await window.electronAPI.accounts.validateAll()
+      const refreshedAccounts = await window.electronAPI.accounts.getAll()
+      useProvidersStore.getState().setAccounts(refreshedAccounts)
+      syncAccountCounts(refreshedAccounts)
+
+      if (result.total === 0) {
+        toast({
+          title: t('providers.batchValidateComplete'),
+          description: t('providers.noAccountsToValidate'),
+        })
+      } else {
+        toast({
+          title: t('providers.batchValidateComplete'),
+          description: t('providers.batchValidateSummary', {
+            valid: result.valid,
+            invalid: result.invalid,
+            total: result.total,
+          }),
+          variant: result.invalid > 0 ? 'destructive' : 'default',
+        })
+      }
+    } catch (error) {
+      toast({
+        title: t('providers.validateFailed'),
+        description: error instanceof Error ? error.message : t('providers.operationFailed'),
+        variant: 'destructive',
+      })
+    } finally {
+      setIsValidatingAllAccounts(false)
+    }
+  }
+
+  const handleValidateProviderAccounts = async (providerId: string) => {
+    if (validatingProviderId || isValidatingAllAccounts) return
+    setValidatingProviderId(providerId)
+    try {
+      const result = await window.electronAPI.accounts.validateAll(providerId)
+      const refreshedAccounts = await window.electronAPI.accounts.getAll()
+      useProvidersStore.getState().setAccounts(refreshedAccounts)
+      syncAccountCounts(refreshedAccounts)
+
+      if (result.total === 0) {
+        toast({
+          title: t('providers.batchValidateComplete'),
+          description: t('providers.noAccountsToValidate'),
+        })
+      } else {
+        toast({
+          title: t('providers.batchValidateComplete'),
+          description: t('providers.batchValidateSummary', {
+            valid: result.valid,
+            invalid: result.invalid,
+            total: result.total,
+          }),
+          variant: result.invalid > 0 ? 'destructive' : 'default',
+        })
+      }
+    } catch (error) {
+      toast({
+        title: t('providers.validateFailed'),
+        description: error instanceof Error ? error.message : t('providers.operationFailed'),
+        variant: 'destructive',
+      })
+    } finally {
+      setValidatingProviderId(null)
+    }
+  }
+
+  const handleReOAuthLogin = async (account: Account) => {
+    if (reLoggingInAccountId) return
+
+    if (window.electronAPI?.isWeb) {
+      const fullAccount = await window.electronAPI.accounts.getById(account.id, true)
+      setEditingAccount(fullAccount || account)
+      setAddAccountInitialTab('oauth')
+      if (viewMode === 'account-detail') {
+        setViewMode('accounts')
+        setSearchParams({ provider: account.providerId }, { replace: true })
+      }
+      setShowAddAccountDialog(true)
+      return
+    }
+
+    setReLoggingInAccountId(account.id)
+    try {
+      const result = await window.electronAPI.oauth.startInAppLogin(
+        account.providerId,
+        account.providerId as ProviderVendor
+      )
+
+      if (result?.success && result.credentials) {
+        const mappedCredentials = mapOAuthCredentials(account.providerId, result.credentials)
+        const updated = await window.electronAPI.accounts.update(account.id, {
+          credentials: mappedCredentials,
+          status: 'active',
+          errorMessage: undefined,
+        })
+        if (updated) {
+          store.updateAccount(account.id, {
+            credentials: mappedCredentials,
+            status: 'active',
+            errorMessage: undefined,
+            updatedAt: updated.updatedAt,
+          })
+          const updatedProviderAccounts = useProvidersStore
+            .getState()
+            .getAccountsByProvider(account.providerId)
+          store.updateAccountCount(
+            account.providerId,
+            updatedProviderAccounts.length,
+            updatedProviderAccounts.filter(a => a.status === 'active').length
+          )
+          toast({
+            title: t('providers.loginSuccess'),
+            description: t('providers.reOAuthSuccess'),
+          })
+        }
+      } else {
+        const errorMsg = result?.error || ''
+        const translatedError = errorMsg === 'Login window was closed'
+          ? t('providers.loginWindowClosed')
+          : errorMsg === 'A login window is already open'
+            ? t('providers.loginWindowAlreadyOpen')
+            : errorMsg.includes('Guest account')
+              ? t('providers.guestAccountNotAllowed')
+              : errorMsg || t('providers.reOAuthFailed')
+        toast({
+          title: t('providers.reOAuthFailed'),
+          description: translatedError,
+          variant: 'destructive',
+        })
+      }
+    } catch (error) {
+      toast({
+        title: t('providers.reOAuthFailed'),
+        description: error instanceof Error ? error.message : t('providers.operationFailed'),
+        variant: 'destructive',
+      })
+    } finally {
+      setReLoggingInAccountId(null)
+    }
+  }
+
   const handleValidateToken = async (providerId: string, credentials: Record<string, string>) => {
     return await window.electronAPI.accounts.validateToken(providerId, credentials)
   }
@@ -561,17 +760,24 @@ export function Providers() {
   const handleViewAccountDetail = (account: Account) => {
     store.setSelectedAccountId(account.id)
     setViewMode('account-detail')
+    const targetProviderId = store.selectedProviderId || account.providerId
+    setSearchParams({ provider: targetProviderId, account: account.id }, { replace: true })
   }
 
   const handleBackToProviders = () => {
     setViewMode('providers')
     store.setSelectedProviderId(null)
     store.setSelectedAccountId(null)
+    setSearchParams({}, { replace: true })
   }
 
   const handleBackToAccounts = () => {
     setViewMode('accounts')
     store.setSelectedAccountId(null)
+    const targetProviderId = store.selectedProviderId || providerParam
+    if (targetProviderId) {
+      setSearchParams({ provider: targetProviderId }, { replace: true })
+    }
   }
 
   const stats = {
@@ -608,15 +814,20 @@ export function Providers() {
         <AccountDetail
           account={selectedAccount}
           provider={selectedProvider}
+          supportsOAuth={isOAuthSupportedProvider(selectedProvider.id)}
+          isReLoggingIn={reLoggingInAccountId === selectedAccount.id}
           onBack={handleBackToAccounts}
           onEdit={async () => {
             const fullAccount = await window.electronAPI.accounts.getById(selectedAccount.id, true)
             setEditingAccount(fullAccount || selectedAccount)
+            setAddAccountInitialTab('manual')
             setViewMode('accounts')
+            setSearchParams({ provider: selectedProvider.id }, { replace: true })
             setShowAddAccountDialog(true)
           }}
           onDelete={() => handleDeleteAccount(selectedAccount.id)}
           onValidate={() => handleValidateAccount(selectedAccount.id)}
+          onReOAuthLogin={() => handleReOAuthLogin(selectedAccount)}
         />
       </div>
     )
@@ -627,6 +838,7 @@ export function Providers() {
       <div className="space-y-6">
         <div className="flex items-center gap-4">
           <button
+            type="button"
             onClick={handleBackToProviders}
             className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors"
           >
@@ -647,8 +859,17 @@ export function Providers() {
         <AccountList
           accounts={providerAccounts}
           providerId={selectedProvider.id}
-          onAddAccount={() => setShowAddAccountDialog(true)}
+          supportsOAuth={isOAuthSupportedProvider(selectedProvider.id)}
+          onAddAccount={() => {
+            setEditingAccount(null)
+            setAddAccountInitialTab(undefined)
+            setShowAddAccountDialog(true)
+          }}
           onBatchImport={() => setShowBatchImportDialog(true)}
+          onValidateAll={() => handleValidateProviderAccounts(selectedProvider.id)}
+          isValidatingAll={validatingProviderId === selectedProvider.id || isValidatingAllAccounts}
+          onReOAuthLogin={handleReOAuthLogin}
+          reLoggingInId={reLoggingInAccountId}
           onClearInvalid={async () => {
             try {
               const res = await window.electronAPI.accounts.clearInvalid({
@@ -660,6 +881,7 @@ export function Providers() {
               }
               const refreshed = await window.electronAPI.accounts.getAll()
               store.setAccounts(refreshed)
+              syncAccountCounts(refreshed)
               toast({
                 title: t('common.success'),
                 description: t('providers.clearInvalidSuccess', { count: res.affectedCount }),
@@ -675,6 +897,7 @@ export function Providers() {
           onEditAccount={async (account) => {
             const fullAccount = await window.electronAPI.accounts.getById(account.id, true)
             setEditingAccount(fullAccount || account)
+            setAddAccountInitialTab('manual')
             setShowAddAccountDialog(true)
           }}
           onDeleteAccount={handleDeleteAccount}
@@ -686,13 +909,17 @@ export function Providers() {
           open={showAddAccountDialog}
           onOpenChange={(open) => {
             setShowAddAccountDialog(open)
-            if (!open) setEditingAccount(null)
+            if (!open) {
+              setEditingAccount(null)
+              setAddAccountInitialTab(undefined)
+            }
           }}
           provider={selectedProvider}
           onAddAccount={handleAddAccount}
           onValidateToken={handleValidateToken}
           editingAccount={editingAccount}
           onUpdateAccount={handleUpdateAccount}
+          initialTab={addAccountInitialTab}
         />
 
         <BatchImportDialog
@@ -705,6 +932,7 @@ export function Providers() {
             }
             const refreshed = await window.electronAPI.accounts.getAll()
             store.setAccounts(refreshed)
+            syncAccountCounts(refreshed)
           }}
         />
       </div>
@@ -730,6 +958,9 @@ export function Providers() {
         onRefresh={handleCheckAllStatus}
         onAddProvider={() => setShowAddProviderDialog(true)}
         isRefreshing={isRefreshing}
+        onValidateAllAccounts={handleValidateAllAccounts}
+        isValidatingAllAccounts={isValidatingAllAccounts}
+        totalAccountsCount={store.accounts.length}
         stats={stats}
       />
 
@@ -758,6 +989,8 @@ export function Providers() {
                 onDelete={handleDeleteProvider}
                 onDuplicate={handleDuplicateProvider}
                 onCheckStatus={handleCheckProviderStatus}
+                onValidateAccounts={handleValidateProviderAccounts}
+                isValidatingAccounts={validatingProviderId === provider.id || isValidatingAllAccounts}
                 onManageAccounts={handleManageAccounts}
                 onUpdateModels={handleUpdateModels}
                 onManageModels={handleManageModels}

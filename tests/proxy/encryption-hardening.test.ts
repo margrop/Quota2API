@@ -96,6 +96,18 @@ test('StoreManager and packaging scripts avoid hardcoded primary keys, env-leake
 
   const fnosMain = fs.readFileSync(path.resolve(root, 'packaging/fnos/cmd/main'), 'utf8')
   assert.match(fnosMain, /QUOTA2API_WEB_PASSWORD_FILE=/)
+  assert.match(fnosMain, /QUOTA2API_API_KEY_FILE=/)
   assert.match(fnosMain, /QUOTA2API_ENCRYPTION_KEY_FILE=/)
   assert.doesNotMatch(fnosMain, /pkill -f/)
+
+  const fnosWizard = JSON.parse(fs.readFileSync(path.resolve(root, 'packaging/fnos/wizard/install'), 'utf8'))
+  const wizardItems = fnosWizard.flatMap((step: { items?: any[] }) => step.items || [])
+  const pwField = wizardItems.find((item: any) => item.field === 'wizard_web_password')
+  assert.ok(pwField && Array.isArray(pwField.rules) && pwField.rules.some((r: any) => r.required === true))
+  const apiKeyField = wizardItems.find((item: any) => item.field === 'wizard_initial_api_key')
+  assert.ok(apiKeyField)
+
+  const fnosInstallCb = fs.readFileSync(path.resolve(root, 'packaging/fnos/cmd/install_callback'), 'utf8')
+  assert.match(fnosInstallCb, /\.initial-api-key/)
+  assert.match(fnosInstallCb, /chmod 600 "\$\{DATA_DIR\}\/\.initial-api-key"/)
 })

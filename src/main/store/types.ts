@@ -883,7 +883,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   requestTimeout: 60000,
   retryCount: 3,
   apiKeys: [],
-  enableApiKey: false,
+  enableApiKey: true,
   oauthProxyMode: 'system',
   sessionConfig: DEFAULT_SESSION_CONFIG,
   toolCallingConfig: DEFAULT_TOOL_CALLING_CONFIG,

@@ -1,5 +1,5 @@
 #!/bin/bash
-# 安装后置：若安装向导设置了 Web 管理密码，写入数据目录并限制权限为 600。
+# 安装后置：写入安装向导设置的 Web 管理密码与可选初始 API Key，并限制权限为 600。
 set -uo pipefail
 
 APP_NAME="${TRIM_APPNAME:-com.margrop.quota2api}"
@@ -16,5 +16,9 @@ mkdir -p "${DATA_DIR}"
 if [ -n "${wizard_web_password:-}" ]; then
     printf '%s' "${wizard_web_password}" > "${DATA_DIR}/.web-password"
     chmod 600 "${DATA_DIR}/.web-password"
+fi
+if [ -n "${wizard_initial_api_key:-}" ]; then
+    printf '%s' "${wizard_initial_api_key}" > "${DATA_DIR}/.initial-api-key"
+    chmod 600 "${DATA_DIR}/.initial-api-key"
 fi
 exit 0

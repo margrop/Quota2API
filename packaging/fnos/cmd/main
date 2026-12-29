@@ -85,6 +85,7 @@ start() {
     QUOTA2API_DATA_DIR="${DATA_DIR}" \
     QUOTA2API_RENDERER_DIR="${SRC_DIR}/renderer" \
     QUOTA2API_WEB_PASSWORD_FILE="${DATA_DIR}/.web-password" \
+    QUOTA2API_API_KEY_FILE="${DATA_DIR}/.initial-api-key" \
     QUOTA2API_ENCRYPTION_KEY_FILE="${DATA_DIR}/.encryption-key" \
     QUOTA2API_PROXY_AUTO_START="true" \
     nohup "${NODE_BIN}" "${SRC_DIR}/web/server.cjs" >> "${LOG}" 2>&1 &

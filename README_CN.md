@@ -162,6 +162,7 @@ docker run -d \
 | `QUOTA2API_PORT` | `8080` | Web 管理后台与 `/v1` 代理共用的监听端口 |
 | `QUOTA2API_DATA_DIR` | `/data` | 账号、配置与日志持久化目录 |
 | `QUOTA2API_WEB_PASSWORD` | *(非回环绑定时自动生成)* | Web 管理后台访问密码（也支持 `QUOTA2API_WEB_PASSWORD_FILE`） |
+| `QUOTA2API_API_KEY` | *(无；`/v1` 认证默认开启)* | 可选的初始 API Key，用于预置 `/v1/*` 代理访问密钥（也支持 `QUOTA2API_API_KEY_FILE`） |
 | `QUOTA2API_ENCRYPTION_KEY` | *(首次启动自动生成)* | 可选 AES-256-GCM 主密钥，用于加密 `/data/data.json`（也支持 `QUOTA2API_ENCRYPTION_KEY_FILE`） |
 | `QUOTA2API_PROXY_AUTO_START` | `true`（Docker Web）/ `false`（桌面端） | 启动时是否自动开启 `/v1` 代理服务 |
 

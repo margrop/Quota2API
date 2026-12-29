@@ -47,6 +47,7 @@ export interface WebServerOptions {
   host?: string
   staticDir?: string
   webPassword?: string
+  initialApiKey?: string
   autoStartProxy?: boolean
   startBackgroundSchedulers?: boolean
 }
@@ -339,6 +340,60 @@ function resolveOrGenerateWebPassword(host: string, explicitPassword?: string): 
   return { password: generated, generated: true, passwordFilePath }
 }
 
+function seedInitialApiKey(explicitApiKey?: string): void {
+  let fileKey = ''
+  const keyFileEnv = process.env.QUOTA2API_API_KEY_FILE?.trim()
+  let fromKeyFile = false
+  if (!explicitApiKey && keyFileEnv) {
+    try {
+      if (fs.existsSync(keyFileEnv)) {
+        fileKey = fs.readFileSync(keyFileEnv, 'utf8').trim()
+        fromKeyFile = Boolean(fileKey)
+      }
+    } catch (err) {
+      console.warn('[Quota2API Web] Failed to read QUOTA2API_API_KEY_FILE:', err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const initialKey = (explicitApiKey ?? (fileKey || process.env.QUOTA2API_API_KEY) ?? '').trim()
+  if (!initialKey) {
+    return
+  }
+
+  const config = storeManager.getConfig()
+  const existingKeys = config.apiKeys || []
+  const alreadyExists = existingKeys.some(
+    (entry) => typeof entry.key === 'string' && timingSafeEquals(entry.key, initialKey)
+  )
+
+  if (!alreadyExists) {
+    storeManager.updateConfig({
+      enableApiKey: true,
+      apiKeys: [
+        ...existingKeys,
+        {
+          id: `initial-api-key-${crypto.randomBytes(6).toString('hex')}`,
+          name: 'Initial API Key',
+          key: initialKey,
+          enabled: true,
+          createdAt: Date.now(),
+          usageCount: 0,
+        },
+      ],
+    })
+    console.log('[Quota2API Web] Seeded initial API Key and ensured API Key authentication is enabled.')
+  }
+
+  // Remove one-time seed file after persisting to encrypted storage
+  if (fromKeyFile && keyFileEnv) {
+    try {
+      fs.unlinkSync(keyFileEnv)
+    } catch {
+      // ignore cleanup errors
+    }
+  }
+}
+
 function resolveExtensionZipPath(): string | null {
   const candidates = [
     process.env.QUOTA2API_EXTENSION_ZIP,
@@ -388,6 +443,8 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
     defaultProxyPort: port,
     defaultProxyHost: host,
   })
+
+  seedInitialApiKey(options.initialApiKey)
 
   if (startBackgroundSchedulers) {
     checkinManager.start()
@@ -933,7 +990,7 @@ export async function runCli(): Promise<void> {
   })
 
   const running = await startWebServer()
-  const hasPassword = Boolean(process.env.QUOTA2API_WEB_PASSWORD?.trim())
+  const hasPassword = Boolean(process.env.QUOTA2API_WEB_PASSWORD?.trim() || process.env.QUOTA2API_WEB_PASSWORD_FILE?.trim())
   console.log(`[Quota2API Web] Server listening on http://${running.host}:${running.port}`)
   console.log(`[Quota2API Web] OpenAI API endpoint: http://${running.host}:${running.port}/v1`)
   console.log(`[Quota2API Web] Health endpoint: http://${running.host}:${running.port}/api/health`)

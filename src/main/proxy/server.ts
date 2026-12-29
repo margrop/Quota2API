@@ -112,7 +112,7 @@ export class ProxyServer {
 
     // In Web-hosted mode, block /v1/* proxy endpoints when proxy is paused/stopped
     this.app.use(async (ctx, next) => {
-      if (this.webHosted && !this.webProxyActive && ctx.path.startsWith('/v1/')) {
+      if (this.webHosted && !this.webProxyActive && (ctx.path.startsWith('/v1/') || ctx.path === '/v1')) {
         ctx.status = 503
         ctx.body = {
           error: {
@@ -129,7 +129,7 @@ export class ProxyServer {
     // API Key validation middleware
     this.app.use(async (ctx, next) => {
       // Skip paths that don't require authentication
-      const publicPaths = ['/', '/health', '/api/health', '/stats']
+      const publicPaths = ['/', '/health', '/api/health']
       if (publicPaths.includes(ctx.path)) {
         await next()
         return

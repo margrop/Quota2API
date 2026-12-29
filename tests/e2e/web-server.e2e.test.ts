@@ -128,7 +128,7 @@ describe('Standalone Web / Docker Server E2E', () => {
     assert.ok(String(oauthRes.error).toLowerCase().includes('web mode'))
   })
 
-  it('serves /health, /api/health, and /v1/models on the same port and keeps Web UI alive when proxy is stopped', async () => {
+  it('enforces API Key auth by default on /v1/* and /stats, serves /health & /api/health, and keeps Web UI alive when proxy is stopped', async () => {
     const healthRes = await fetch(`${baseUrl}/health`)
     assert.equal(healthRes.status, 200)
     const healthJson = (await healthRes.json()) as { status: string }
@@ -137,7 +137,58 @@ describe('Standalone Web / Docker Server E2E', () => {
     const apiHealthRes = await fetch(`${baseUrl}/api/health`)
     assert.equal(apiHealthRes.status, 200)
 
-    const modelsRes = await fetch(`${baseUrl}/v1/models`)
+    // By default, API Key authentication is enabled and all proxy endpoints must reject unauthenticated requests with 401
+    const unauthModels = await fetch(`${baseUrl}/v1/models`)
+    assert.equal(unauthModels.status, 401)
+
+    const unauthChat = await fetch(`${baseUrl}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: 'deepseek-chat', messages: [{ role: 'user', content: 'hi' }] }),
+    })
+    assert.equal(unauthChat.status, 401)
+
+    const unauthCompletions = await fetch(`${baseUrl}/v1/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: 'deepseek-chat', prompt: 'hi' }),
+    })
+    assert.equal(unauthCompletions.status, 401)
+
+    const unauthStats = await fetch(`${baseUrl}/stats`)
+    assert.equal(unauthStats.status, 401)
+
+    // Create an API key via Web RPC
+    const e2eApiKey = 'sk-web-e2e-key-1234567890'
+    const updateKeyRes = await fetch(`${baseUrl}/api/web/rpc`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: sessionCookie },
+      body: JSON.stringify({
+        channel: IpcChannels.CONFIG_UPDATE,
+        args: [{
+          apiKeys: [{
+            id: 'web-e2e-key-1',
+            name: 'Web E2E Key',
+            key: e2eApiKey,
+            enabled: true,
+            createdAt: Date.now(),
+            usageCount: 0,
+          }],
+        }],
+      }),
+    })
+    assert.equal(updateKeyRes.status, 200)
+
+    // Wrong key is still rejected with 401
+    const wrongKeyModels = await fetch(`${baseUrl}/v1/models`, {
+      headers: { Authorization: 'Bearer sk-wrong-key' },
+    })
+    assert.equal(wrongKeyModels.status, 401)
+
+    // Valid API key succeeds
+    const modelsRes = await fetch(`${baseUrl}/v1/models`, {
+      headers: { Authorization: `Bearer ${e2eApiKey}` },
+    })
     assert.equal(modelsRes.status, 200)
     const modelsJson = (await modelsRes.json()) as { object: string; data: unknown[] }
     assert.equal(modelsJson.object, 'list')
@@ -151,7 +202,9 @@ describe('Standalone Web / Docker Server E2E', () => {
     assert.equal(stopRes.status, 200)
 
     // /v1/models should now return 503 while Web UI and /api/web/rpc remain online
-    const stoppedModels = await fetch(`${baseUrl}/v1/models`)
+    const stoppedModels = await fetch(`${baseUrl}/v1/models`, {
+      headers: { Authorization: `Bearer ${e2eApiKey}` },
+    })
     assert.equal(stoppedModels.status, 503)
 
     const uiStillAlive = await fetch(`${baseUrl}/`)
@@ -165,7 +218,9 @@ describe('Standalone Web / Docker Server E2E', () => {
     })
     assert.equal(startRes.status, 200)
 
-    const restartedModels = await fetch(`${baseUrl}/v1/models`)
+    const restartedModels = await fetch(`${baseUrl}/v1/models`, {
+      headers: { Authorization: `Bearer ${e2eApiKey}` },
+    })
     assert.equal(restartedModels.status, 200)
   })
 

@@ -4,21 +4,36 @@
         "items": [
             {
                 "type": "tips",
-                "helpText": "Quota2API 默认监听 8080 端口，同一端口同时提供 Web 管理面板（/）与 OpenAI 兼容 API（/v1）。\n\n配置与账号凭据保存在应用数据目录，升级或卸载重装不会丢失。"
+                "helpText": "Quota2API 默认监听 8080 端口，同一端口同时提供 Web 管理面板（/）与 OpenAI 兼容 API（/v1）。\n\n安全起见，/v1 代理接口默认开启 API Key 认证，未携带有效凭据的请求将返回 401。\n\n配置与账号凭据保存在应用数据目录，升级或卸载重装不会丢失。"
             }
         ]
     },
     {
-        "stepTitle": "访问保护（可选）",
+        "stepTitle": "访问保护",
         "items": [
             {
                 "type": "tips",
-                "helpText": "如需为 Web 管理面板设置访问密码，请在下方填写（留空则无需密码，适合仅内网使用）。"
+                "helpText": "请设置 Web 管理面板登录密码；如需安装后立即可用，也可在下方预设一个初始 API Key（留空则可在登录后前往「API 密钥」页面创建）。"
             },
             {
                 "type": "password",
                 "field": "wizard_web_password",
-                "label": "Web 管理面板密码（可选）",
+                "label": "Web 管理面板密码",
+                "rules": [
+                    {
+                        "required": true,
+                        "message": "请设置 Web 管理面板密码"
+                    },
+                    {
+                        "min": 8,
+                        "message": "密码长度不能少于 8 位"
+                    }
+                ]
+            },
+            {
+                "type": "password",
+                "field": "wizard_initial_api_key",
+                "label": "初始 API Key（可选）",
                 "rules": []
             }
         ]

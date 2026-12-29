@@ -42,6 +42,10 @@ test('ProxyServer enforces fail-closed API key auth, timingSafeEqual, CORS heade
   assert.match(source, /recordApiKeyUsage/)
   assert.match(source, /flushApiKeyUsage/)
   assert.doesNotMatch(source, /version:\s*'1\.1\.2'/)
+  assert.doesNotMatch(source, /publicPaths\s*=\s*\[[^\]]*'\/stats'/)
+
+  const storeTypes = readFileSync(resolve(root, 'src/main/store/types.ts'), 'utf8')
+  assert.match(storeTypes, /enableApiKey:\s*true/)
 })
 
 test('Management auth middleware uses constant-time secret comparison', () => {

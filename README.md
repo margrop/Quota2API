@@ -162,6 +162,7 @@ docker run -d \
 | `QUOTA2API_PORT` | `8080` | HTTP port for both Web UI and `/v1` OpenAI proxy |
 | `QUOTA2API_DATA_DIR` | `/data` | Persistent storage directory for accounts, config, and logs |
 | `QUOTA2API_WEB_PASSWORD` | *(auto-generated on non-loopback)* | Password protecting the Web management UI (also supports `QUOTA2API_WEB_PASSWORD_FILE`) |
+| `QUOTA2API_API_KEY` | *(none; `/v1` auth enabled by default)* | Optional initial API Key seeded into storage for `/v1/*` proxy requests (also supports `QUOTA2API_API_KEY_FILE`) |
 | `QUOTA2API_ENCRYPTION_KEY` | *(auto-generated per install)* | Optional AES-256-GCM master key for `/data/data.json` (also supports `QUOTA2API_ENCRYPTION_KEY_FILE`) |
 | `QUOTA2API_PROXY_AUTO_START` | `true` (Docker Web) / `false` (Desktop) | Automatically start the `/v1` proxy service on startup |
 

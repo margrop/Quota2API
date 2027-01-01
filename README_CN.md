@@ -304,7 +304,10 @@ Quota2API/
 应用数据存储在 `~/.quota2api/`（Web / Docker 模式下为 `QUOTA2API_DATA_DIR`）目录下：
 
 - `data.json` - 统一持久化存储文件（应用配置、服务商、加密账户凭证、模型映射与统计）
-- `logs/` - 请求日志（`request-logs.ndjson`）与应用日志（`app-logs.ndjson`）
+- `request-logs/request-logs.ndjson` - 请求日志（默认开启敏感字段脱敏，默认不保存完整请求/响应体）
+- `logs/app-logs.ndjson` - 应用诊断日志
+
+有关本地数据持久化、加密、保留策略及第三方传输的完整说明，请参阅 [PRIVACY.md](PRIVACY.md)。
 
 ## ❓ 常见问题
 

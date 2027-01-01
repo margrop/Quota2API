@@ -128,15 +128,15 @@ function generateWingetManifests({ version, sha256X64, repo, releaseDate }) {
   const shaUpper = sha256X64.toUpperCase()
   const dateStr = releaseDate || new Date().toISOString().slice(0, 10)
 
-  const versionYaml = `# yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.9.0.schema.json
+  const versionYaml = `# yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.28.0.schema.json
 PackageIdentifier: ${id}
 PackageVersion: ${version}
 DefaultLocale: en-US
 ManifestType: version
-ManifestVersion: 1.9.0
+ManifestVersion: 1.28.0
 `
 
-  const installerYaml = `# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.9.0.schema.json
+  const installerYaml = `# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
 PackageIdentifier: ${id}
 PackageVersion: ${version}
 InstallerType: nullsoft
@@ -157,16 +157,17 @@ Installers:
       Custom: /allusers
     ElevationRequirement: elevationRequired
 ManifestType: installer
-ManifestVersion: 1.9.0
+ManifestVersion: 1.28.0
 `
 
-  const localeEnYaml = `# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.9.0.schema.json
+  const localeEnYaml = `# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
 PackageIdentifier: ${id}
 PackageVersion: ${version}
 PackageLocale: en-US
 Publisher: Quota2API Team
 PublisherUrl: https://github.com/${repo}
 PublisherSupportUrl: https://github.com/${repo}/issues
+PrivacyUrl: https://github.com/${repo}/blob/main/PRIVACY.md
 PackageName: Quota2API
 PackageUrl: https://github.com/${repo}
 License: GPL-3.0
@@ -180,16 +181,17 @@ Tags:
   - llm
 ReleaseNotesUrl: https://github.com/${repo}/releases/tag/v${version}
 ManifestType: defaultLocale
-ManifestVersion: 1.9.0
+ManifestVersion: 1.28.0
 `
 
-  const localeZhYaml = `# yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.1.9.0.schema.json
+  const localeZhYaml = `# yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.1.28.0.schema.json
 PackageIdentifier: ${id}
 PackageVersion: ${version}
 PackageLocale: zh-CN
 Publisher: Quota2API Team
 PublisherUrl: https://github.com/${repo}
 PublisherSupportUrl: https://github.com/${repo}/issues
+PrivacyUrl: https://github.com/${repo}/blob/main/PRIVACY.md
 PackageName: Quota2API
 PackageUrl: https://github.com/${repo}
 License: GPL-3.0
@@ -197,7 +199,7 @@ LicenseUrl: https://github.com/${repo}/blob/main/LICENSE
 ShortDescription: 统一管理多个 AI 服务提供商，将网页端 AI 额度转为 OpenAI 兼容 API 接口
 ReleaseNotesUrl: https://github.com/${repo}/releases/tag/v${version}
 ManifestType: locale
-ManifestVersion: 1.9.0
+ManifestVersion: 1.28.0
 `
 
   return [

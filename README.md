@@ -304,7 +304,10 @@ Quota2API/
 Application data is stored in `~/.quota2api/` (or `QUOTA2API_DATA_DIR` in Web/Docker mode):
 
 - `data.json` - Unified persistent store containing configuration, providers, encrypted accounts, model mappings, and statistics
-- `logs/` - Request logs (`request-logs.ndjson`) and application logs (`app-logs.ndjson`)
+- `request-logs/request-logs.ndjson` - Request logs (sensitive data redacted by default; full bodies disabled by default)
+- `logs/app-logs.ndjson` - Application diagnostic logs
+
+See [PRIVACY.md](PRIVACY.md) for full details on local data persistence, encryption, retention, and third-party transmission.
 
 ## ❓ FAQ
 

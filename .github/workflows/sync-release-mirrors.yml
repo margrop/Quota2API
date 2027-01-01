@@ -1,0 +1,79 @@
+name: Sync Release Mirrors
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要同步的正式版标签（例如 v1.6.3）'
+        required: true
+        type: string
+      sync_cnb:
+        description: '同步全量安装包至 CNB（cnb.cool）Release'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    name: Sync Release to CNB
+    if: >-
+      github.server_url == 'https://github.com' &&
+      (github.event_name == 'workflow_dispatch' ||
+        (github.event.release.draft == false && github.event.release.prerelease == false))
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Resolve and validate stable tag
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+            SYNC_CNB="${{ inputs.sync_cnb }}"
+          else
+            TAG="${{ github.event.release.tag_name }}"
+            SYNC_CNB="true"
+          fi
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "仅支持正式版标签（格式 vX.Y.Z，不含预发布后缀），当前输入: $TAG" >&2
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "sync_cnb=$SYNC_CNB" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Download GitHub Release assets
+        if: steps.meta.outputs.sync_cnb == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p assets
+          gh release download "${{ steps.meta.outputs.tag }}" --repo "$GITHUB_REPOSITORY" --dir assets --clobber
+          gh release view "${{ steps.meta.outputs.tag }}" --repo "$GITHUB_REPOSITORY" --json body --jq '.body' > release-body.md || true
+          ls -lh assets
+
+      - name: Sync to CNB Release
+        if: steps.meta.outputs.sync_cnb == 'true'
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          CNB_REPO: ${{ vars.CNB_REPO }}
+        run: |
+          REPO="${CNB_REPO:-margrop/Quota2API}"
+          if [ -z "$CNB_TOKEN" ]; then
+            echo "::warning::未配置 CNB_TOKEN，跳过同步 CNB（目标仓库: $REPO）"
+            exit 0
+          fi
+          node scripts/package/cnb-release.mjs \
+            --repo "$REPO" \
+            --tag "${{ steps.meta.outputs.tag }}" \
+            --assets-dir assets \
+            --body-file release-body.md

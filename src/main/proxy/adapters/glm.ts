@@ -235,12 +235,13 @@ export class GLMAdapter {
       filename,
       contentType: mimeType,
     })
+    formData.append('from', 'uploadStore')
 
     const token = await this.acquireToken()
     const sign = generateSign()
     const { ['Content-Type']: _contentType, Accept: _accept, ...uploadBaseHeaders } = FAKE_HEADERS
     const response = await axios.post(
-      `${GLM_API_BASE}/backend-api/assistant/file_upload`,
+      `${GLM_API_BASE}/productivity-api/file/chat_upload`,
       formData,
       {
         headers: {

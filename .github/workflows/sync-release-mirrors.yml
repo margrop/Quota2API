@@ -46,6 +46,8 @@ jobs:
           echo "sync_cnb=$SYNC_CNB" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -71,6 +73,12 @@ jobs:
           if [ -z "$CNB_TOKEN" ]; then
             echo "::warning::未配置 CNB_TOKEN，跳过同步 CNB（目标仓库: $REPO）"
             exit 0
+          fi
+          # 确保 CNB 仓库存在 main 分支（新建空仓库若无 main 分支会导致创建 Release 报 400 invalid commit revision main）
+          if ! git ls-remote --heads "https://cnb:${CNB_TOKEN}@cnb.cool/${REPO}.git" main | grep -q 'refs/heads/main'; then
+            echo "CNB 仓库尚无 main 分支，尝试推送 main 分支..."
+            git push "https://cnb:${CNB_TOKEN}@cnb.cool/${REPO}.git" HEAD:refs/heads/main || \
+              echo "::warning::自动推送 main 分支失败（可能 CNB_TOKEN 缺少 repo-code:rw 权限），请先在 CNB 初始化 main 分支"
           fi
           node scripts/package/cnb-release.mjs \
             --repo "$REPO" \

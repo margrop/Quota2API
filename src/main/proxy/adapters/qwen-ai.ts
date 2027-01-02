@@ -9,6 +9,7 @@ import { PassThrough } from 'stream'
 import { createParser } from 'eventsource-parser'
 import { Account, Provider } from '../../store/types'
 import { hasToolUseMarkup, parseToolCalls } from '../utils/toolParser/index'
+import { QwenAiCdpTransport } from './qwen-ai-cdp'
 
 const QWEN_AI_BASE = 'https://chat.qwen.ai'
 
@@ -74,6 +75,7 @@ function timestamp(): number {
 export class QwenAiAdapter {
   private provider: Provider
   private account: Account
+  private cdp: QwenAiCdpTransport | null
   private axiosInstance = axios.create({
     timeout: 120000,
     maxBodyLength: Infinity,
@@ -83,6 +85,8 @@ export class QwenAiAdapter {
   constructor(provider: Provider, account: Account) {
     this.provider = provider
     this.account = account
+    // Optional opt-in transport: run requests inside a live chat.qwen.ai tab (CDP)
+    this.cdp = provider.transport === 'cdp' ? new QwenAiCdpTransport({ cdpEndpoint: provider.cdpEndpoint }) : null
   }
 
   private getToken(): string {
@@ -159,6 +163,15 @@ export class QwenAiAdapter {
       project_id: '',
     }
 
+    if (this.cdp) {
+      const res = await this.cdp.request('POST', '/api/v2/chats/new', payload, this.getToken())
+      if (res.status >= 400) throw new Error(`Failed to create chat: HTTP ${res.status}`)
+      const id = res.data?.data?.id
+      if (!id) throw new Error('Failed to create chat: no chat ID returned')
+      console.log('[QwenAI] Created chat (cdp):', id)
+      return id
+    }
+
     try {
       const response = await this.axiosInstance.post(url, payload, {
         headers: this.getHeaders(),
@@ -180,6 +193,16 @@ export class QwenAiAdapter {
 
   async deleteChat(chatId: string): Promise<boolean> {
     const url = `${QWEN_AI_BASE}/api/v2/chats/${chatId}`
+
+    if (this.cdp) {
+      try {
+        const res = await this.cdp.request('DELETE', `/api/v2/chats/${chatId}`, undefined, this.getToken())
+        return !!res.data?.success
+      } catch (error) {
+        console.error('[QwenAI] Failed to delete chat (cdp):', error)
+        return false
+      }
+    }
 
     try {
       const response = await this.axiosInstance.delete(url, {
@@ -208,6 +231,11 @@ export class QwenAiAdapter {
 
     try {
       console.log('[QwenAI] Deleting all chats for account')
+
+      if (this.cdp) {
+        const res = await this.cdp.request('DELETE', '/api/v2/chats/', undefined, this.getToken())
+        return !!res.data?.success
+      }
       
       const response = await this.axiosInstance.delete(url, {
         headers: this.getHeaders(),
@@ -232,7 +260,7 @@ export class QwenAiAdapter {
     parentId: string | null
   }> {
     const token = this.getToken()
-    if (!token) {
+    if (!token && !this.cdp) {
       throw new Error('Qwen AI token not configured, please add token in account settings')
     }
 
@@ -338,6 +366,16 @@ export class QwenAiAdapter {
     const url = `${QWEN_AI_BASE}/api/v2/chat/completions?chat_id=${chatId}`
 
     console.log('[QwenAI] Sending request to /api/v2/chat/completions...')
+
+    if (this.cdp) {
+      const res = await this.cdp.postSse(`/api/v2/chat/completions?chat_id=${chatId}`, payload, this.getToken())
+      console.log('[QwenAI] CDP response status:', res.status)
+      return {
+        response: { status: res.status, headers: res.headers, data: res.data } as unknown as AxiosResponse,
+        chatId,
+        parentId: null,
+      }
+    }
 
     const response = await this.axiosInstance.post(url, payload, {
       headers: {

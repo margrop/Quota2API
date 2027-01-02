@@ -176,10 +176,8 @@ export interface Provider {
   autoModelEnabled?: boolean
   /** 0-based model index in effective models list routed by Auto model (default: 0) */
   autoModelIndex?: number
-  /** Optional transport override. 'cdp' runs qwen-ai requests inside a live browser tab via CDP (default: http) */
-  transport?: 'http' | 'cdp'
-  /** CDP endpoint used when transport = 'cdp' (default: http://127.0.0.1:9333) */
-  cdpEndpoint?: string
+  /** Optional transport override. 'web' runs qwen-ai requests inside a hidden chat.qwen.ai window of the app (default: http) */
+  transport?: 'http' | 'web'
 }
 
 /**

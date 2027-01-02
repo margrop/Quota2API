@@ -12,6 +12,20 @@ import { hasToolUseMarkup, parseToolCalls } from '../utils/toolParser/index'
 import { getQwenAiWebTransport, QwenAiWebTransport } from './qwen-ai-web-transport'
 
 const QWEN_AI_BASE = 'https://chat.qwen.ai'
+/** Chat cleanup over the web transport: no WAF wait, no retry, short timeout. */
+const CLEANUP_REQUEST = { noChallenge: true, timeoutMs: 10000 }
+
+/** Plain text of a chat message: a string, or the text parts of a multimodal content array. */
+function messageText(content: unknown): string {
+  if (typeof content === 'string') return content
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => (part && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string' ? (part as { text: string }).text : ''))
+      .filter(Boolean)
+      .join('\n')
+  }
+  return ''
+}
 
 const DEFAULT_HEADERS = {
   Accept: 'application/json',
@@ -85,7 +99,8 @@ export class QwenAiAdapter {
   constructor(provider: Provider, account: Account) {
     this.provider = provider
     this.account = account
-    // Optional opt-in transport: run requests inside the app's hidden chat.qwen.ai window
+    // Optional opt-in transport: run requests inside the app's hidden chat.qwen.ai window.
+    // The window (and its cookie partition) is bound to this provider/account pair.
     this.web = provider.transport === 'web' ? getQwenAiWebTransport(`${provider.id}:${account.id}`) : null
     if (this.web) {
       this.web.setCredentials(this.getCookies(), this.getToken())
@@ -199,7 +214,8 @@ export class QwenAiAdapter {
 
     if (this.web) {
       try {
-        const res = await this.web.request('DELETE', `/api/v2/chats/${chatId}`, undefined, this.getToken())
+        // Cleanup: never opens the window, never waits for a WAF slider, bounded to 10 s.
+        const res = await this.web.request('DELETE', `/api/v2/chats/${chatId}`, undefined, this.getToken(), CLEANUP_REQUEST)
         return !!res.data?.success
       } catch (error) {
         console.error('[QwenAI] Failed to delete chat (web):', error)
@@ -236,7 +252,7 @@ export class QwenAiAdapter {
       console.log('[QwenAI] Deleting all chats for account')
 
       if (this.web) {
-        const res = await this.web.request('DELETE', '/api/v2/chats/', undefined, this.getToken())
+        const res = await this.web.request('DELETE', '/api/v2/chats/', undefined, this.getToken(), CLEANUP_REQUEST)
         return !!res.data?.success
       }
       
@@ -316,23 +332,22 @@ export class QwenAiAdapter {
   }> {
     const messages = request.messages
     
-    // Extract system message and user message
-    let systemContent = ''
-    let userContent = ''
-    
-    // Single-turn mode: extract all messages
+    // Single-turn mode: every message of the conversation is flattened into one user
+    // turn (system first, then the dialogue in order), so multi-turn and agent
+    // requests keep their context instead of only the last user message.
+    const systemParts: string[] = []
+    const dialogueParts: string[] = []
     for (const msg of messages) {
+      const text = messageText(msg.content)
+      if (!text) continue
       if (msg.role === 'system') {
-        systemContent += (systemContent ? '\n\n' : '') + msg.content
-      } else if (msg.role === 'user') {
-        userContent = msg.content
+        systemParts.push(text)
+      } else {
+        dialogueParts.push(`${msg.role === 'assistant' ? 'Assistant' : 'User'}: ${text}`)
       }
     }
-    
-    // If system prompt exists, prepend it to user content
-    if (systemContent) {
-      userContent = `${systemContent}\n\nUser: ${userContent}`
-    }
+    const systemContent = systemParts.join('\n\n')
+    const userContent = [systemContent, ...dialogueParts].filter(Boolean).join('\n\n')
 
     const fid = uuid()
     const childId = uuid()

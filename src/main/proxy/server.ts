@@ -15,6 +15,10 @@ import { proxyStatusManager } from './status'
 import { storeManager } from '../store/store'
 import { sessionManager } from './sessionManager'
 import { accountHealthManager, buildApiHealthResponse } from '../health/AccountHealthManager'
+import {
+  isQwenAiWebTransportAvailable,
+  validateQwenAiWebTransportConfig,
+} from './adapters/qwen-ai-web-transport'
 
 const SLOW_REQUEST_THRESHOLD_MS = 30000
 const API_KEY_USAGE_FLUSH_INTERVAL_MS = 5000
@@ -364,6 +368,13 @@ export class ProxyServer {
   }
 
   async start(port?: number, host?: string): Promise<boolean> {
+    // Configuration error beats a runtime TypeError: 'web' transport needs the desktop build.
+    const transportError = validateQwenAiWebTransportConfig(storeManager.getProviders(), isQwenAiWebTransportAvailable())
+    if (transportError) {
+      storeManager.addLog('error', `Proxy not started: ${transportError}`)
+      return false
+    }
+
     if (this.webHosted) {
       if (this.webProxyActive) {
         return false

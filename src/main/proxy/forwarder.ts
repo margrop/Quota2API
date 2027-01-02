@@ -326,6 +326,7 @@ export class RequestForwarder {
 
         // Immediately hand off 401/429 (auth/rate-limit) to account failover instead of retrying the same account
         if (
+          result.retryable === false ||
           lastStatus === 401 ||
           lastStatus === 429 ||
           isAuthFailure(lastStatus, lastError) ||
@@ -444,6 +445,9 @@ export class RequestForwarder {
 
       return {
         success: false,
+        // Typed transport errors (e.g. qwen-ai web) carry their HTTP status and may forbid a retry.
+        status: (error as { status?: unknown })?.status as number | undefined,
+        retryable: (error as { retryable?: unknown })?.retryable === false ? false : undefined,
         error: error instanceof Error ? error.message : 'Unknown error',
         latency,
       }

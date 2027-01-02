@@ -9,8 +9,23 @@ import { PassThrough } from 'stream'
 import { createParser } from 'eventsource-parser'
 import { Account, Provider } from '../../store/types'
 import { hasToolUseMarkup, parseToolCalls } from '../utils/toolParser/index'
+import { getQwenAiWebTransport, QwenAiWebTransport } from './qwen-ai-web-transport'
 
 const QWEN_AI_BASE = 'https://chat.qwen.ai'
+/** Chat cleanup over the web transport: no WAF wait, no retry, short timeout. */
+const CLEANUP_REQUEST = { noChallenge: true, timeoutMs: 10000 }
+
+/** Plain text of a chat message: a string, or the text parts of a multimodal content array. */
+function messageText(content: unknown): string {
+  if (typeof content === 'string') return content
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => (part && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string' ? (part as { text: string }).text : ''))
+      .filter(Boolean)
+      .join('\n')
+  }
+  return ''
+}
 
 const DEFAULT_HEADERS = {
   Accept: 'application/json',
@@ -74,6 +89,7 @@ function timestamp(): number {
 export class QwenAiAdapter {
   private provider: Provider
   private account: Account
+  private web: QwenAiWebTransport | null
   private axiosInstance = axios.create({
     timeout: 120000,
     maxBodyLength: Infinity,
@@ -83,6 +99,12 @@ export class QwenAiAdapter {
   constructor(provider: Provider, account: Account) {
     this.provider = provider
     this.account = account
+    // Optional opt-in transport: run requests inside the app's hidden chat.qwen.ai window.
+    // The window (and its cookie partition) is bound to this provider/account pair.
+    this.web = provider.transport === 'web' ? getQwenAiWebTransport(`${provider.id}:${account.id}`) : null
+    if (this.web) {
+      this.web.setCredentials(this.getCookies(), this.getToken())
+    }
   }
 
   private getToken(): string {
@@ -159,6 +181,15 @@ export class QwenAiAdapter {
       project_id: '',
     }
 
+    if (this.web) {
+      const res = await this.web.request('POST', '/api/v2/chats/new', payload, this.getToken())
+      if (res.status >= 400) throw new Error(`Failed to create chat: HTTP ${res.status}`)
+      const id = res.data?.data?.id
+      if (!id) throw new Error('Failed to create chat: no chat ID returned')
+      console.log('[QwenAI] Created chat (web):', id)
+      return id
+    }
+
     try {
       const response = await this.axiosInstance.post(url, payload, {
         headers: this.getHeaders(),
@@ -180,6 +211,17 @@ export class QwenAiAdapter {
 
   async deleteChat(chatId: string): Promise<boolean> {
     const url = `${QWEN_AI_BASE}/api/v2/chats/${chatId}`
+
+    if (this.web) {
+      try {
+        // Cleanup: never opens the window, never waits for a WAF slider, bounded to 10 s.
+        const res = await this.web.request('DELETE', `/api/v2/chats/${chatId}`, undefined, this.getToken(), CLEANUP_REQUEST)
+        return !!res.data?.success
+      } catch (error) {
+        console.error('[QwenAI] Failed to delete chat (web):', error)
+        return false
+      }
+    }
 
     try {
       const response = await this.axiosInstance.delete(url, {
@@ -208,6 +250,11 @@ export class QwenAiAdapter {
 
     try {
       console.log('[QwenAI] Deleting all chats for account')
+
+      if (this.web) {
+        const res = await this.web.request('DELETE', '/api/v2/chats/', undefined, this.getToken(), CLEANUP_REQUEST)
+        return !!res.data?.success
+      }
       
       const response = await this.axiosInstance.delete(url, {
         headers: this.getHeaders(),
@@ -232,7 +279,7 @@ export class QwenAiAdapter {
     parentId: string | null
   }> {
     const token = this.getToken()
-    if (!token) {
+    if (!token && !this.web) {
       throw new Error('Qwen AI token not configured, please add token in account settings')
     }
 
@@ -260,25 +307,47 @@ export class QwenAiAdapter {
     const chatId = await this.createChat(modelId, 'OpenAI_API_Chat')
     console.log('[QwenAI] Created new chat:', chatId)
 
+    try {
+      return await this.sendInChat(chatId, modelId, forceThinking, request)
+    } catch (error) {
+      // Single-turn chat must not outlive a failed request.
+      try {
+        await this.deleteChat(chatId)
+      } catch (cleanupError) {
+        console.error('[QwenAI] Failed to delete chat after error:', cleanupError)
+      }
+      throw error
+    }
+  }
+
+  private async sendInChat(
+    chatId: string,
+    modelId: string,
+    forceThinking: boolean | undefined,
+    request: ChatCompletionRequest
+  ): Promise<{
+    response: AxiosResponse
+    chatId: string
+    parentId: string | null
+  }> {
     const messages = request.messages
     
-    // Extract system message and user message
-    let systemContent = ''
-    let userContent = ''
-    
-    // Single-turn mode: extract all messages
+    // Single-turn mode: every message of the conversation is flattened into one user
+    // turn (system first, then the dialogue in order), so multi-turn and agent
+    // requests keep their context instead of only the last user message.
+    const systemParts: string[] = []
+    const dialogueParts: string[] = []
     for (const msg of messages) {
+      const text = messageText(msg.content)
+      if (!text) continue
       if (msg.role === 'system') {
-        systemContent += (systemContent ? '\n\n' : '') + msg.content
-      } else if (msg.role === 'user') {
-        userContent = msg.content
+        systemParts.push(text)
+      } else {
+        dialogueParts.push(`${msg.role === 'assistant' ? 'Assistant' : 'User'}: ${text}`)
       }
     }
-    
-    // If system prompt exists, prepend it to user content
-    if (systemContent) {
-      userContent = `${systemContent}\n\nUser: ${userContent}`
-    }
+    const systemContent = systemParts.join('\n\n')
+    const userContent = [systemContent, ...dialogueParts].filter(Boolean).join('\n\n')
 
     const fid = uuid()
     const childId = uuid()
@@ -338,6 +407,16 @@ export class QwenAiAdapter {
     const url = `${QWEN_AI_BASE}/api/v2/chat/completions?chat_id=${chatId}`
 
     console.log('[QwenAI] Sending request to /api/v2/chat/completions...')
+
+    if (this.web) {
+      const res = await this.web.postSse(`/api/v2/chat/completions?chat_id=${chatId}`, payload, this.getToken())
+      console.log('[QwenAI] Web response status:', res.status)
+      return {
+        response: { status: res.status, headers: res.headers, data: res.data } as unknown as AxiosResponse,
+        chatId,
+        parentId: null,
+      }
+    }
 
     const response = await this.axiosInstance.post(url, payload, {
       headers: {

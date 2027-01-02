@@ -241,6 +241,8 @@ export interface ForwardResult {
   stream?: NodeJS.ReadableStream
   skipTransform?: boolean
   error?: string
+  /** false = the adapter reports that repeating this request is unsafe (already sent, needs a human). */
+  retryable?: boolean
   latency?: number
   providerSessionId?: string
   parentMessageId?: string

@@ -176,6 +176,8 @@ export interface Provider {
   autoModelEnabled?: boolean
   /** 0-based model index in effective models list routed by Auto model (default: 0) */
   autoModelIndex?: number
+  /** Optional transport override. 'web' runs qwen-ai requests inside a hidden chat.qwen.ai window of the app (default: http) */
+  transport?: 'http' | 'web'
 }
 
 /**

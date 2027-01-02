@@ -67,7 +67,12 @@ export function createWindow(options: WindowOptions = {}): BrowserWindow {
     }
   })
 
+  // QUOTA2API_START_HIDDEN=1: unattended/service start (Task Scheduler). The window stays
+  // hidden in the tray; the tray menu or a second launch (single-instance) reveals it.
   mainWindow.once('ready-to-show', () => {
+    if (process.env.QUOTA2API_START_HIDDEN === '1') {
+      return
+    }
     mainWindow?.show()
     mainWindow?.focus()
   })

@@ -221,6 +221,12 @@ export function isAuthFailure(status?: number, error?: unknown): boolean {
 export function isRetryableFailure(status?: number, error?: unknown): boolean {
   const effectiveStatus = status ?? extractErrorStatus(error)
 
+  // Transports that know a repeat is unsafe (a POST already sent, a WAF slider, an aborted
+  // request) say so explicitly; their status alone would look retryable.
+  if (error && typeof error === 'object' && (error as { retryable?: unknown }).retryable === false) {
+    return false
+  }
+
   if (effectiveStatus !== undefined) {
     return effectiveStatus === 429 || effectiveStatus >= 500
   }
